@@ -1,0 +1,10 @@
+{
+  "id": "techo5-aww",
+  "version": "0.0.0",
+  "command": ["techo5-aww"],
+  "ports": [],
+  "root": false,
+  "memory_mb": 24,
+  "api": 1,
+  "capabilities": ["mic.listen", "wake.detect"]
+}

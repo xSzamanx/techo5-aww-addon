@@ -1,0 +1,38 @@
+# Builds a release from a tag (v0.1.0): the add-on for arm and arm64, its addon.json, the root
+# bridge, and catalog-entry.json, the add-on's catalog entry with every file pinned, which
+# xSzamanx/techo5's fork-catalog workflow lists in that fork's add-on catalog.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: Test
+        run: go vet ./... && go test ./...
+      - name: Build
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          mkdir dist
+          for arch in arm arm64; do
+            GOOS=linux GOARCH=$arch GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/techo5-aww-$arch ./cmd/techo5-aww
+            GOOS=linux GOARCH=$arch GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/aww-bridge-$arch ./cmd/aww-bridge
+          done
+          python3 -c "import json,sys; m=json.load(open('addon.json')); m['version']=sys.argv[1]; json.dump(m, open('dist/addon.json','w'), indent=2)" "$v"
+          cp tools/aww-bridge.sh dist/
+          python3 -I tools/entry.py "$v" dist "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" > dist/catalog-entry.json
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
