@@ -34,4 +34,14 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+        # notes/<tag>.md, when there is one, is the release's title (its first line, after "# ") and
+        # notes (the rest).
+        run: |
+          n=notes/$GITHUB_REF_NAME.md
+          if [ -f "$n" ]; then
+            title=$(head -n1 "$n" | sed 's/^# //')
+            tail -n +3 "$n" > notes.md
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$title" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+          fi

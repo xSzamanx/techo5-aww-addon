@@ -27,7 +27,7 @@ entry = {
     "page": "https://github.com/xSzamanx/techo5-aww-addon#readme",
     "versions": [{
         "version": version,
-        "min_techo5": {"show": "v1.6.71", "dot": "v1.0.98"},
+        "min_techo5": {"show": "v1.6.73", "dot": "v1.0.100"},
         "binaries": {"arm": pin("techo5-aww-arm"), "arm64": pin("techo5-aww-arm64")},
         "ports": man["ports"],
         "root": man["root"],

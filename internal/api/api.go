@@ -267,7 +267,7 @@ type WakeReport struct {
 	Seq         uint64  `json:"seq"`
 	Offset      *int    `json:"offset,omitempty"`
 	StartSeq    uint64  `json:"start_seq,omitempty"`
-	StartOffset int     `json:"start_offset,omitempty"`
+	StartOffset *int    `json:"start_offset,omitempty"`
 	Score       float64 `json:"score"`
 	Cutoff      float64 `json:"cutoff,omitempty"`
 }

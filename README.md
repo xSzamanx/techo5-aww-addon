@@ -13,11 +13,11 @@ as the add-on's user. The engine side is technolexa's
 ([abort-retry-ignore/techo5](https://github.com/abort-retry-ignore/techo5) `amazon-wake-words`:
 `tools/pryon/pryon_stream` and its alignment).
 
-> **Status: experimental, not installable from a catalog yet.** `wake1` is upstream TECHO5's plan
-> ([docs/addon-wake-plan.md](https://github.com/HuskerMinion/techo5/blob/main/docs/addon-wake-plan.md)),
-> not yet in its releases. Until it is, [`patches/0001-addons-wake-words-from-add-ons-wake1.patch`](patches/)
-> is an implementation of that plan to test with: it applies on top of upstream `main` with technolexa's
-> `amazon-wake-words` commits (it uses their `speechFrom`), and a TECHO5 build with it is needed.
+> **Status: experimental.** `wake1` ships in upstream TECHO5 since
+> [v1.6.73](https://github.com/HuskerMinion/techo5/releases/tag/v1.6.73) (Shows) and
+> [dot-v1.0.100](https://github.com/HuskerMinion/techo5/releases/tag/dot-v1.0.100) (Dots), so no patched
+> TECHO5 build is needed any more: any build from those on, upstream's or a fork's, runs this add-on.
+> It is not in a public catalog yet.
 
 ## How it works
 
@@ -44,7 +44,7 @@ No audio leaves the device, and none is kept.
 
 ## Install
 
-Needs an Echo on a TECHO5 build with `wake1` (see *Status*), and the firmware chroot technolexa's
+Needs an Echo on TECHO5 v1.6.73 / dot-v1.0.100 or later (`wake1`, see *Status*), and the firmware chroot technolexa's
 TECHO5 Linux work uses for Amazon's engine: `/data/amzn-test` with `/pryon_stream`, the firmware's
 `/system`, and `/proc`, `/sys`, `/dev` bound in.
 
@@ -91,15 +91,16 @@ GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -o aww-bridge ./cmd/aww-bri
 
 A `v*` tag builds a release (`.github/workflows/release.yml`) with both programs for arm and arm64,
 `addon.json`, and `catalog-entry.json`, the add-on's catalog entry with every file pinned.
+Its title and notes come from `notes/<tag>.md` when there is one.
 
 ## Credits
 
 The add-on approach, Amazon's engine integration, `pryon_stream` and the request alignment are
-technolexa's. The `wake1` interface follows HuskerMinion's plan for add-on wake words.
+technolexa's. The `wake1` interface is HuskerMinion's (TECHO5's add-on wake words).
 
 ---
 
 **PL:** Dodatek TECHO5, który daje Echo słowa wybudzające Amazona (Alexa, Echo, Computer, Amazon)
-rozpoznawane przez oryginalny silnik Echo, przez ogólny interfejs `wake1` (podejście addonowe technolexy z #866, plan autora TECHO5; do czasu wydania go przez autora: łatka w `patches/`). Instalacja:
+rozpoznawane przez oryginalny silnik Echo, przez ogólny interfejs `wake1` (podejście addonowe technolexy z #866, w TECHO5 od v1.6.73 / dot-v1.0.100). Instalacja:
 most (`aww-bridge`) przez SSH i `rc.local`, dodatek ze strony konfiguracji urządzenia, potem wybór
 słowa w Home Assistant.

@@ -33,6 +33,10 @@ import (
 // mic.sock frames: ~20 s, past anything TECHO5 still takes (4 s).
 const seqRing = 1024
 
+// maxWordSamples is the longest a reported word may be from its start to its end (2 s at 16 kHz), as
+// TECHO5 takes it.
+const maxWordSamples = 2 * 16000
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	path := os.Getenv("TECHO5_ADDON_API")
@@ -294,8 +298,10 @@ func (a *addon) bridgeSaid(l string) {
 			return
 		}
 		r := api.WakeReport{ID: f[1], Seq: seq, Offset: &off, Score: 1}
-		if sok && (sseq < seq || (sseq == seq && soff <= off)) {
-			r.StartSeq, r.StartOffset = sseq, soff
+		// TECHO5 takes a start only strictly before the end and at most 2 s before it (seq numbers
+		// counted as TECHO5 counts them); any other start is left out rather than the wake refused.
+		if span := int64(seq-sseq)*api.FrameSamples + int64(off-soff); sok && sseq <= seq && span > 0 && span <= maxWordSamples {
+			r.StartSeq, r.StartOffset = sseq, &soff
 		}
 		var got api.WakeAccepted
 		if err := a.c.Call("wake.report", r, &got); err != nil {
