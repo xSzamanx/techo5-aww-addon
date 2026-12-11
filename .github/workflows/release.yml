@@ -1,6 +1,5 @@
 # Builds a release from a tag (v0.1.0): the add-on for arm and arm64, its addon.json, the root
-# bridge, and catalog-entry.json, the add-on's catalog entry with every file pinned, which
-# xSzamanx/techo5's fork-catalog workflow lists in that fork's add-on catalog.
+# bridge, and catalog-entry.json, the add-on's catalog entry with every file pinned.
 name: release
 
 on:
