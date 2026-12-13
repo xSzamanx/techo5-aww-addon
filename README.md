@@ -130,9 +130,11 @@ Its title and notes come from `notes/<tag>.md` when there is one.
 
 ## Credits
 
-The add-on approach, Amazon's engine integration, `pryon_stream` and the request alignment are
-technolexa's. The `wake1` interface is HuskerMinion's (TECHO5's add-on wake words); its `stop` came from this
-add-on (HuskerMinion/techo5#988).
+- **technolexa ([@abort-retry-ignore](https://github.com/abort-retry-ignore)):** the add-on approach
+  (HuskerMinion/techo5#866), Amazon's engine integration, `pryon_stream` and the request alignment
+  ([abort-retry-ignore/techo5](https://github.com/abort-retry-ignore/techo5) `amazon-wake-words`).
+- **[@HuskerMinion](https://github.com/HuskerMinion):** TECHO5 and its `wake1` interface (add-on wake
+  words). Its `stop` came from this add-on (HuskerMinion/techo5#988).
 
 ---
 
