@@ -9,6 +9,7 @@
 // request after it starts (the helper's aligner, -a, where its model is in the chroot). A "stop" the
 // word's set spots right after it ("Alexa, stop") is passed on too, after that word's wake.
 //
+// The chroot is /data/aww-engine, or /data/amzn-test where only that one is there (technolexa's builds).
 // Only add-on users (uid 30000-30999) may connect. Nothing is written to disk.
 package main
 
@@ -39,13 +40,15 @@ const (
 	late        = alignAfter + rate // its answer is waited for until 1 s past that
 	helperQueue = 100               // frames waiting for a helper (2 s); more are dropped and counted
 	accept      = 2
-	again       = 10 * time.Second // a helper that ended is started again at most this often
-	stopWord    = "STOP"           // the keyword a set spots right after its word ("Alexa, stop")
-	stopAfter   = 2 * rate         // a stop is passed on only if it ends within 2 s of its word's end
+	again       = 10 * time.Second   // a helper that ended is started again at most this often
+	engineRoot  = "/data/aww-engine" // the firmware chroot, unless -root names another
+	oldRoot     = "/data/amzn-test"  // where technolexa's builds keep it, taken while engineRoot is not there
+	stopWord    = "STOP"             // the keyword a set spots right after its word ("Alexa, stop")
+	stopAfter   = 2 * rate           // a stop is passed on only if it ends within 2 s of its word's end
 )
 
 var (
-	root      = flag.String("root", "/data/amzn-test", "the firmware chroot")
+	root      = flag.String("root", engineRoot, "the firmware chroot (without -root, "+oldRoot+" while "+engineRoot+" is not there)")
 	socket    = flag.String("socket", bridge.Socket, "where to listen")
 	locale    = flag.String("locale", "en-US", "the model sets' locale")
 	helperBin = flag.String("helper", "/pryon_stream", "the helper, inside the chroot")
@@ -57,6 +60,7 @@ var (
 func main() {
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	*root = chooseRoot(*root, flagSet("root"), dirExists)
 	if err := os.MkdirAll(filepath.Dir(*socket), 0o755); err != nil {
 		fail(err)
 	}
@@ -83,6 +87,27 @@ func main() {
 		}
 		go (&session{conn: c, uid: uid, helpers: map[string]*helper{}}).run()
 	}
+}
+
+// chooseRoot is the chroot to use: the one -root names, else engineRoot, else oldRoot where only that
+// one is there (a device set up for technolexa's builds).
+func chooseRoot(root string, named bool, exists func(string) bool) string {
+	if named || exists(root) || !exists(oldRoot) {
+		return root
+	}
+	slog.Info("aww-bridge: the firmware chroot is in its old folder", "root", oldRoot, "new", engineRoot)
+	return oldRoot
+}
+
+func flagSet(name string) bool {
+	set := false
+	flag.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
+func dirExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
 }
 
 func fail(err error) {

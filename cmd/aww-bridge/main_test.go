@@ -71,3 +71,32 @@ func TestStopAfterWake(t *testing.T) {
 		})
 	}
 }
+
+func TestChooseRoot(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		root  string
+		named bool
+		there []string
+		want  string
+	}{
+		{"the new folder", engineRoot, false, []string{engineRoot, oldRoot}, engineRoot},
+		{"only the old folder", engineRoot, false, []string{oldRoot}, oldRoot},
+		{"neither", engineRoot, false, nil, engineRoot},
+		{"-root named", "/data/x", true, []string{oldRoot}, "/data/x"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := chooseRoot(c.root, c.named, func(p string) bool {
+				for _, x := range c.there {
+					if x == p {
+						return true
+					}
+				}
+				return false
+			})
+			if got != c.want {
+				t.Errorf("chooseRoot = %s, want %s", got, c.want)
+			}
+		})
+	}
+}

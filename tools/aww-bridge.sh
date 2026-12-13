@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts aww-bridge as root, for the techo5-aww add-on. Add to /data/techo5-linux/rc.local after
-# the lines that bind /proc, /sys and /dev into /data/amzn-test:
+# the lines that bind /proc, /sys and /dev into the firmware chroot (/data/aww-engine):
 #
 #   /data/techo5-aww-bridge/aww-bridge.sh &
 #

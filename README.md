@@ -43,16 +43,25 @@ as the add-on's user. The engine side is technolexa's
   refuses it and "stop …" stays part of the request ("Alexa, stop the timer").
 - **aww-bridge** runs as root outside TECHO5's add-on API, because Amazon's engine is a bionic
   library that only runs in a chroot of the firmware's `/system`, and TECHO5 never gives an add-on
-  root. For each word it runs technolexa's helper (`tools/pryon/pryon_stream`) in `/data/amzn-test`,
+  root. For each word it runs technolexa's helper (`tools/pryon/pryon_stream`) in `/data/aww-engine`,
   only lets add-on users (uid 30000–30999) connect, and writes nothing but a small log.
 
 No audio leaves the device, and none is kept.
 
 ## Install
 
-Needs an Echo on TECHO5 v1.6.74 / dot-v1.0.101 or later (`wake1` with `stop`, see *Status*), and the firmware chroot technolexa's
-TECHO5 Linux work uses for Amazon's engine: `/data/amzn-test` with `/pryon_stream`, the firmware's
-`/system`, and `/proc`, `/sys`, `/dev` bound in.
+Needs an Echo on TECHO5 v1.6.74 / dot-v1.0.101 or later (`wake1` with `stop`, see *Status*), and a
+firmware chroot for Amazon's engine, as technolexa's TECHO5 Linux work makes it: `/data/aww-engine`
+with `/pryon_stream`, the firmware's `/system` (the model sets in
+`system/local/models/keyword/en-US/<WORD>/`), optionally the aligner models in `/wakealign`, and
+`/proc`, `/sys`, `/dev` bound in.
+
+A device set up for technolexa's builds has it in `/data/amzn-test`. The bridge uses that folder
+while `/data/aww-engine` is not there, so nothing has to move; to move it, stop the bridge,
+`mv /data/amzn-test /data/aww-engine`, and change the bind lines in `rc.local` to the new folder.
+A TECHO5 build with Amazon's words built in (technolexa's, or a fork with them) still looks in
+`/data/amzn-test`: keep `ln -s /data/aww-engine /data/amzn-test` while one runs. `-root` names any
+other folder.
 
 1. **The bridge** (once, over SSH, as root). Use `aww-bridge-arm` from the
    [latest release](https://github.com/xSzamanx/techo5-aww-addon/releases/latest) for every current
@@ -65,7 +74,7 @@ TECHO5 Linux work uses for Amazon's engine: `/data/amzn-test` with `/pryon_strea
    ```
 
    Then in `/data/techo5-linux/rc.local`, right after the lines that bind `/proc`, `/sys` and `/dev`
-   into `/data/amzn-test`, add:
+   into `/data/aww-engine`, add:
 
    ```sh
    /data/techo5-aww-bridge/aww-bridge.sh &
@@ -110,6 +119,6 @@ add-on (HuskerMinion/techo5#988).
 ---
 
 **PL:** Dodatek TECHO5, który daje Echo słowa wybudzające Amazona (Alexa, Echo, Computer, Amazon)
-rozpoznawane przez oryginalny silnik Echo, przez ogólny interfejs `wake1` (podejście addonowe technolexy z #866, w TECHO5 od v1.6.73 / dot-v1.0.100). Od v0.3.0 działa też „Alexa, stop” (wymaga TECHO5 v1.6.74 / dot-v1.0.101). Instalacja:
+rozpoznawane przez oryginalny silnik Echo (pliki w `/data/aww-engine`, dawniej `/data/amzn-test`), przez ogólny interfejs `wake1` (podejście addonowe technolexy z #866, w TECHO5 od v1.6.73 / dot-v1.0.100). Od v0.3.0 działa też „Alexa, stop” (wymaga TECHO5 v1.6.74 / dot-v1.0.101). Instalacja:
 most (`aww-bridge`) przez SSH i `rc.local`, dodatek ze strony konfiguracji urządzenia, potem wybór
 słowa w Home Assistant.
