@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -69,5 +71,69 @@ func TestStopAfterWake(t *testing.T) {
 				t.Errorf("said %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// chroot makes a firmware chroot with these model sets ("es-ES/ALEXA") and points -root at it.
+func chroot(t *testing.T, sets ...string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, s := range sets {
+		d := filepath.Join(dir, keywordDir, s)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "pryon.manifest"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := *root
+	*root = dir
+	t.Cleanup(func() { *root = old })
+}
+
+func TestLocales(t *testing.T) {
+	chroot(t, "es-ES/ALEXA", "en-US/ALEXA", "en-US/ECHO", "de-DE/ALEXA", "xx/ALEXA", "fr-FR/NOTAWORD")
+	var got []string
+	for _, l := range locales() {
+		got = append(got, l.locale+":"+strings.Join(l.words, ","))
+	}
+	// -locale (en-US) first, then in order; a folder that is no locale or has no word is left out.
+	if want := "en-US:alexa,echo de-DE:alexa es-ES:alexa"; strings.Join(got, " ") != want {
+		t.Errorf("locales = %q, want %q", got, want)
+	}
+}
+
+// The add-on asks for the list, chooses a locale, and a locale the firmware lacks is refused.
+func TestListAndLocale(t *testing.T) {
+	chroot(t, "en-US/ALEXA", "es-ES/ALEXA", "es-ES/ECHO")
+	ours, theirs := net.Pipe()
+	s := &session{conn: ours, helpers: map[string]*helper{}}
+	go s.run()
+	defer theirs.Close()
+	sc := bufio.NewScanner(theirs)
+	next := func() string {
+		_ = theirs.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if !sc.Scan() {
+			t.Fatal("no line", sc.Err())
+		}
+		return sc.Text()
+	}
+	go func() { _, _ = theirs.Write([]byte{'L'}) }()
+	for _, want := range []string{"WORDS en-US alexa", "WORDS es-ES alexa echo", "LISTED"} {
+		if got := next(); got != want {
+			t.Errorf("said %q, want %q", got, want)
+		}
+	}
+	go func() { _, _ = theirs.Write(append([]byte{'C', 5}, "ja-JP"...)) }()
+	if got := next(); got != "ERR no model sets for ja-JP" {
+		t.Errorf("said %q", got)
+	}
+	go func() { _, _ = theirs.Write(append([]byte{'C', 5}, "es-ES"...)) }()
+	time.Sleep(100 * time.Millisecond)
+	// echo has a model in es-ES, not in en-US: with es-ES chosen, its helper is what fails to start here.
+	go func() { _, _ = theirs.Write(append([]byte{'W', 4}, "echo"...)) }()
+	if got := next(); strings.Contains(got, "no model") {
+		t.Errorf("with es-ES chosen: %q", got)
 	}
 }

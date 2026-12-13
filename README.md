@@ -41,6 +41,14 @@ as the add-on's user. The engine side is technolexa's
   right after the word ("Alexa, stop") is reported as that wake's stop: while something sounds
   (an answer, a ring, music, a video) TECHO5 takes it as its own *Stop* word; otherwise TECHO5
   refuses it and "stop …" stays part of the request ("Alexa, stop the timer").
+- **Languages.** Fire OS carries Amazon's model sets in many locales
+  (`system/local/models/keyword/<locale>/`, such as `en-US`, `es-ES`, `de-DE`); the bridge lists every
+  locale the chroot has and the words of each. By default the add-on uses the one closest to TECHO5's
+  screen language (Spanish → `es-ES`, then `es-MX`, `es-US`; a language Amazon has no models for →
+  `en-US`), and registers the words with that language. The add-on's settings on the setup page
+  (*Add-ons* → *Amazon wake words* → *Language of Amazon's wake word models*) choose one by hand;
+  one the firmware does not have falls back to the automatic choice. A word with no model in the
+  chosen locale is taken back from the wake word selects.
 - **aww-bridge** runs as root outside TECHO5's add-on API, because Amazon's engine is a bionic
   library that only runs in a chroot of the firmware's `/system`, and TECHO5 never gives an add-on
   root. For each word it runs technolexa's helper (`tools/pryon/pryon_stream`) in `/data/aww-engine`,
@@ -79,19 +87,28 @@ with `/pryon_stream`, the firmware's `/system` (the model sets in
 
 2. **The add-on**: from a catalog that lists it (its release publishes `catalog-entry.json`, the
    entry with every file pinned), on the device's setup page: *Add-ons* → *Amazon wake words* →
-   *Install*. The consent screen lists *Hears the room…* (`mic.listen`) and *Adds wake words…* (`wake.detect`).
+   *Install*. The consent screen lists *Hears the room…* (`mic.listen`), *Adds wake words…* (`wake.detect`)
+   and *Has settings of its own…* (`settings`).
 
 3. In Home Assistant, choose *Alexa (Amazon wake words)* as the device's *Wake word 1* (or 2).
    The built-in *Stop* word keeps working.
 
+4. Optionally, choose the language of the models in the add-on's settings (default: automatic, from
+   the screen's language).
+
 ## Limits
 
-- Only the word's own keyword wakes. "Stop" is passed on only when the word's model set spots it
-  right after the word (within 2 s, once per wake): en-US ALEXA does; the other sets may not, and
-  there TECHO5's own *Stop* word still stops the sound.
+- Only the word's own keyword wakes. "Stop" is passed on only when the word's model set spots a
+  keyword named STOP right after the word (within 2 s, once per wake): en-US ALEXA does. Another
+  locale's set may name its stop otherwise or have none; there TECHO5's own *Stop* word still stops
+  the sound, and the bridge logs the set's other keywords ("another keyword of the set").
+- TECHO5 tells an add-on its screen language when it starts, not when it changes: after changing the
+  screen language, the automatic choice follows at the add-on's next start (restart it on the setup
+  page, or the device). A language chosen in the add-on's settings applies at once.
 - Home Assistant's sensitivity sliders do not apply to add-on words.
-- Without an aligner model in the chroot (`/wakealign/<word>-en-US.wa`), the request starts 100 ms
-  before the end Amazon's engine reports, as in technolexa's builds.
+- Without an aligner model in the chroot for the word and locale (`/wakealign/<word>-<locale>.wa`,
+  such as `alexa-en-US.wa`), the request starts 100 ms before the end Amazon's engine reports, as in
+  technolexa's builds.
 
 ## Build
 
@@ -114,6 +131,6 @@ add-on (HuskerMinion/techo5#988).
 ---
 
 **PL:** Dodatek TECHO5, który daje Echo słowa wybudzające Amazona (Alexa, Echo, Computer, Amazon)
-rozpoznawane przez oryginalny silnik Echo (pliki w `/data/aww-engine`), przez ogólny interfejs `wake1` (podejście addonowe technolexy z #866, w TECHO5 od v1.6.73 / dot-v1.0.100). Od v0.3.0 działa też „Alexa, stop” (wymaga TECHO5 v1.6.74 / dot-v1.0.101). Instalacja:
+rozpoznawane przez oryginalny silnik Echo (pliki w `/data/aww-engine`), przez ogólny interfejs `wake1` (podejście addonowe technolexy z #866, w TECHO5 od v1.6.73 / dot-v1.0.100). Od v0.3.0 działa też „Alexa, stop” (wymaga TECHO5 v1.6.74 / dot-v1.0.101). Od v0.4.0 dodatek używa modeli we wszystkich językach z firmware: domyślnie według języka ekranu TECHO5, a w ustawieniach dodatku można wybrać język ręcznie. Instalacja:
 most (`aww-bridge`) przez SSH i `rc.local`, dodatek ze strony konfiguracji urządzenia, potem wybór
 słowa w Home Assistant.

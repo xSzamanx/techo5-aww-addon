@@ -6,5 +6,34 @@
   "root": false,
   "memory_mb": 24,
   "api": 1,
-  "capabilities": ["mic.listen", "wake.detect"]
+  "capabilities": ["mic.listen", "wake.detect", "settings"],
+  "settings": {
+    "fields": [
+      {
+        "key": "language",
+        "label": "Language of Amazon's wake word models",
+        "type": "select",
+        "options": [
+          "Automatic (TECHO5's screen language)",
+          "ar-SA Arabic (Saudi Arabia)",
+          "de-DE German (Germany)",
+          "en-AU English (Australia)",
+          "en-CA English (Canada)",
+          "en-GB English (United Kingdom)",
+          "en-IN English (India)",
+          "en-US English (United States)",
+          "es-ES Spanish (Spain)",
+          "es-MX Spanish (Mexico)",
+          "es-US Spanish (United States)",
+          "fr-CA French (Canada)",
+          "fr-FR French (France)",
+          "hi-IN Hindi (India)",
+          "it-IT Italian (Italy)",
+          "ja-JP Japanese (Japan)",
+          "nl-NL Dutch (Netherlands)",
+          "pt-BR Portuguese (Brazil)"
+        ]
+      }
+    ]
+  }
 }

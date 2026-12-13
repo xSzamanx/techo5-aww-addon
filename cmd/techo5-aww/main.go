@@ -63,6 +63,14 @@ type addon struct {
 	br      net.Conn
 	out     chan []byte // to the bridge, in order
 
+	// The firmware's locales as the bridge listed them, its first first, and the words of each; a
+	// bridge from before locales ('C') lists only its own, as "".
+	order      []string
+	words      map[string][]string
+	legacy     bool
+	locale     string // the one in use
+	registered bool   // its words are registered on this connection
+
 	mu      sync.Mutex
 	active  []string
 	mic     *api.MicReader
@@ -97,28 +105,15 @@ func run(path, sock string) error {
 	}()
 
 	a.out <- []byte{bridge.MsgList}
-	var words []string
-	select {
-	case l, ok := <-lines:
-		if !ok || !strings.HasPrefix(l, "WORDS") {
-			return fmt.Errorf("the bridge answered %q", l)
-		}
-		words = strings.Fields(l)[1:]
-	case <-time.After(10 * time.Second):
-		return errors.New("the bridge did not answer")
+	if err := a.list(lines); err != nil {
+		return err
 	}
-	if len(words) == 0 {
-		return errors.New("the bridge has no Amazon models (is the firmware chroot there?)")
+	if len(a.order) == 0 {
+		return errors.New("the bridge has no Amazon models (is the firmware chroot in /data/aww-engine?)")
 	}
-	for _, w := range bridge.Words {
-		if !slices.Contains(words, w.ID) {
-			continue
-		}
-		var got api.WakeWord
-		if err := c.Call("wake.register", api.WakeRegister{ID: w.ID, Phrase: w.Phrase, Languages: []string{"en"}}, &got); err != nil {
-			return fmt.Errorf("registering %s: %w", w.ID, err)
-		}
-		slog.Info("techo5-aww: wake word registered", "id", got.WakeWordID, "phrase", got.Phrase, "slot", got.Slot)
+	chosen := settingLocale(c.Hello.Settings[settingKey])
+	if err := a.useLocale(chosen); err != nil {
+		return err
 	}
 
 	for {
@@ -126,6 +121,17 @@ func run(path, sock string) error {
 		case ev, ok := <-c.Events():
 			if !ok {
 				return errors.New("TECHO5 closed the connection")
+			}
+			if ev.Event == "settings" {
+				var s api.SettingsEvent
+				if err := json.Unmarshal(ev.Data, &s); err == nil {
+					if l := settingLocale(s.Values[settingKey]); l != chosen {
+						chosen = l
+						if err := a.useLocale(chosen); err != nil {
+							return err
+						}
+					}
+				}
 			}
 			if ev.Event == "wake.active" {
 				var w api.WakeActive
@@ -171,14 +177,116 @@ func (a *addon) write() {
 	}
 }
 
+// list reads the bridge's answer to 'L': a WORDS line for each locale and LISTED, or, from a bridge
+// from before locales, one WORDS line of words alone.
+func (a *addon) list(lines <-chan string) error {
+	a.order, a.words, a.legacy = nil, map[string][]string{}, false
+	timeout := time.After(10 * time.Second)
+	for {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				return errors.New("the bridge closed the connection")
+			}
+			f := strings.Fields(l)
+			switch {
+			case len(f) >= 1 && f[0] == "LISTED":
+				return nil
+			case len(f) >= 2 && f[0] == "WORDS" && localeTag.MatchString(f[1]):
+				a.order = append(a.order, f[1])
+				a.words[f[1]] = f[2:]
+			case len(f) >= 1 && f[0] == "WORDS" && len(a.order) == 0:
+				slog.Warn("techo5-aww: the bridge is from before languages (update aww-bridge): its own only")
+				a.legacy = true
+				if len(f) > 1 {
+					a.order = []string{""}
+					a.words[""] = f[1:]
+				}
+				return nil
+			default:
+				return fmt.Errorf("the bridge answered %q", l)
+			}
+		case <-timeout:
+			return errors.New("the bridge did not answer")
+		}
+	}
+}
+
+// useLocale uses the model sets of the locale chosen in the settings ("" for the automatic choice) or
+// the one TECHO5's screen language picks: it registers that locale's words with its language, takes
+// back the words it has no model for, and listens again for the chosen ones.
+func (a *addon) useLocale(chosen string) error {
+	loc, why := a.order[0], "the bridge's own"
+	if !a.legacy {
+		loc, why = pickLocale(chosen, a.c.Hello.Device.Language, a.order[0], a.order)
+	}
+	words := a.words[loc]
+	lang := language(loc)
+	if lang == "" {
+		lang = "en"
+	}
+	slog.Info("techo5-aww: model sets", "locale", loc, "why", why, "words", words)
+	a.mu.Lock()
+	same := a.registered && loc == a.locale
+	a.mu.Unlock()
+	if same {
+		return nil // registered for it already: wake.register's allowance is small
+	}
+	var st api.WakeStatus
+	if err := a.c.Call("wake.status", struct{}{}, &st); err != nil {
+		return fmt.Errorf("wake.status: %w", err)
+	}
+	for _, w := range st.Words {
+		if !slices.Contains(words, w.ID) {
+			if err := a.c.Call("wake.unregister", api.WakeID{ID: w.ID}, nil); err != nil && api.CodeOf(err) != "not_found" {
+				return fmt.Errorf("unregistering %s: %w", w.ID, err)
+			}
+			slog.Info("techo5-aww: wake word taken back: no model for it", "id", w.ID, "locale", loc)
+		}
+	}
+	for _, w := range bridge.Words {
+		if !slices.Contains(words, w.ID) {
+			continue
+		}
+		var got api.WakeWord
+		if err := a.c.Call("wake.register", api.WakeRegister{ID: w.ID, Phrase: w.Phrase, Languages: []string{lang}}, &got); err != nil {
+			return fmt.Errorf("registering %s: %w", w.ID, err)
+		}
+		slog.Info("techo5-aww: wake word registered", "id", got.WakeWordID, "phrase", got.Phrase, "language", lang, "slot", got.Slot)
+	}
+	a.mu.Lock()
+	changed := loc != a.locale
+	a.locale, a.registered = loc, true
+	active := slices.Clone(a.active)
+	a.mu.Unlock()
+	if changed && !a.legacy {
+		a.out <- append([]byte{bridge.MsgLocale, byte(len(loc))}, loc...)
+	}
+	a.listen(active, changed)
+	return nil
+}
+
 // apply listens for the words chosen now: room audio flows only while one is.
-func (a *addon) apply(ids []string) {
+func (a *addon) apply(ids []string) { a.listen(ids, false) }
+
+// listen tells the bridge the words to listen for, those of the chosen ones it has a model for in the
+// locale in use, when they changed or again is set (a new locale).
+func (a *addon) listen(chosen []string, again bool) {
+	a.mu.Lock()
+	have := a.words[a.locale]
+	a.mu.Unlock()
+	var ids []string
+	for _, id := range chosen {
+		if slices.Contains(have, id) {
+			ids = append(ids, id)
+		}
+	}
 	slices.Sort(ids)
 	a.mu.Lock()
 	same := slices.Equal(ids, a.active)
 	a.active = ids
 	a.mu.Unlock()
-	if same {
+	if same && !again {
 		return
 	}
 	slog.Info("techo5-aww: words chosen", "words", ids)

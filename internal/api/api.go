@@ -1,6 +1,6 @@
 // Package api is a small client for TECHO5's add-on API (docs/addon-api.md): the framed JSON
 // requests on api.sock, the events it sends, and the room audio frames on mic.sock (mic1). Only what
-// this add-on uses is here: hello, mic.start / mic.stop and wake1 (docs/addon-wake-plan.md).
+// this add-on uses is here: hello, settings, mic.start / mic.stop and wake1 (docs/addon-wake-plan.md).
 package api
 
 import (
@@ -69,6 +69,25 @@ type Client struct {
 	events  chan Event
 	err     error
 	done    chan struct{}
+
+	// Hello is hello's answer.
+	Hello Hello
+}
+
+// Hello is hello's answer: what this add-on needs of it.
+type Hello struct {
+	Device struct {
+		// Language is the screen's, as a BCP 47 tag ("en", "es").
+		Language string `json:"language"`
+		Version  string `json:"version,omitempty"`
+	} `json:"device"`
+	// Settings are the add-on's saved settings.
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// SettingsEvent is what a settings event carries: the settings the owner saved.
+type SettingsEvent struct {
+	Values map[string]any `json:"values"`
 }
 
 // Dial connects to the API socket and says hello.
@@ -79,7 +98,7 @@ func Dial(path string) (*Client, error) {
 	}
 	c := &Client{conn: conn, pending: map[uint64]chan message{}, events: make(chan Event, 64), done: make(chan struct{})}
 	go c.read()
-	if err := c.Call("hello", map[string]int{"api": 1}, nil); err != nil {
+	if err := c.Call("hello", map[string]int{"api": 1}, &c.Hello); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("hello: %w", err)
 	}
@@ -250,6 +269,16 @@ type WakeRegister struct {
 	Phrase    string   `json:"phrase"`
 	Languages []string `json:"languages,omitempty"`
 	Tail      bool     `json:"tail,omitempty"`
+}
+
+// WakeID is wake.unregister's arguments.
+type WakeID struct {
+	ID string `json:"id"`
+}
+
+// WakeStatus is wake.status's answer: the words this add-on registered.
+type WakeStatus struct {
+	Words []WakeWord `json:"words"`
 }
 
 // WakeWord is wake.register's answer.

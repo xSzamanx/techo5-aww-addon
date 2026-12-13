@@ -24,6 +24,8 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,7 +51,7 @@ const (
 var (
 	root      = flag.String("root", engineRoot, "the firmware chroot")
 	socket    = flag.String("socket", bridge.Socket, "where to listen")
-	locale    = flag.String("locale", "en-US", "the model sets' locale")
+	locale    = flag.String("locale", "en-US", "the model sets' locale until the add-on chooses one")
 	helperBin = flag.String("helper", "/pryon_stream", "the helper, inside the chroot")
 	alignDir  = flag.String("align", "/wakealign", "the aligner models, inside the chroot")
 	firstUID  = flag.Uint("uid-from", 30000, "the lowest uid allowed to connect")
@@ -74,7 +76,11 @@ func main() {
 	if err := os.Chmod(*socket, 0o666); err != nil {
 		fail(err)
 	}
-	slog.Info("aww-bridge listening", "socket", *socket, "root", *root, "words", strings.Join(available(), " "))
+	var have []string
+	for _, l := range locales() {
+		have = append(have, l.locale+":"+strings.Join(l.words, ","))
+	}
+	slog.Info("aww-bridge listening", "socket", *socket, "root", *root, "words", strings.Join(have, " "))
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -95,16 +101,55 @@ func fail(err error) {
 	os.Exit(1)
 }
 
-func manifest(dir string) string {
-	return path.Join("/system/local/models/keyword", *locale, dir, "pryon.manifest")
+// keywordDir is where the firmware keeps its keyword model sets, one folder per locale, inside the chroot.
+const keywordDir = "/system/local/models/keyword"
+
+// localeName is a locale folder's name ("en-US", "es-ES").
+var localeName = regexp.MustCompile(`^[a-z]{2,3}-[A-Z]{2}$`)
+
+func manifest(loc, dir string) string {
+	return path.Join(keywordDir, loc, dir, "pryon.manifest")
 }
 
-// available are the words whose model sets are in the chroot.
-func available() []string {
+// available are the words whose model sets are in the chroot for a locale.
+func available(loc string) []string {
 	var out []string
 	for _, w := range bridge.Words {
-		if fi, err := os.Stat(filepath.Join(*root, manifest(w.Dir))); err == nil && fi.Mode().IsRegular() {
+		if fi, err := os.Stat(filepath.Join(*root, manifest(loc, w.Dir))); err == nil && fi.Mode().IsRegular() {
 			out = append(out, w.ID)
+		}
+	}
+	return out
+}
+
+type localeWords struct {
+	locale string
+	words  []string
+}
+
+// locales are the firmware's locales that have a model set of at least one word: -locale first, then
+// the rest in order.
+func locales() []localeWords {
+	ents, _ := os.ReadDir(filepath.Join(*root, keywordDir))
+	var names []string
+	for _, e := range ents {
+		if e.IsDir() && localeName.MatchString(e.Name()) {
+			names = append(names, e.Name())
+		}
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		switch {
+		case a == *locale:
+			return -1
+		case b == *locale:
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	var out []localeWords
+	for _, n := range names {
+		if w := available(n); len(w) > 0 {
+			out = append(out, localeWords{n, w})
 		}
 	}
 	return out
@@ -116,6 +161,7 @@ type session struct {
 	uid     uint32
 	wmu     sync.Mutex
 	helpers map[string]*helper // only the reading goroutine changes it
+	locale  string             // the model sets' locale, as the add-on chose it ('C'); "" is -locale
 	count   atomic.Uint64      // samples of the stream since the last 'W'
 	props   byte
 }
@@ -143,7 +189,28 @@ func (s *session) run() {
 		}
 		switch t {
 		case bridge.MsgList:
-			s.send("WORDS %s", strings.Join(available(), " "))
+			// One line for each locale, -locale first: an add-on from before 'C' takes the first
+			// line's words, and the locale in it is no word of its.
+			for _, l := range locales() {
+				s.send("WORDS %s %s", l.locale, strings.Join(l.words, " "))
+			}
+			s.send("LISTED")
+		case bridge.MsgLocale:
+			n, err := r.ReadByte()
+			if err != nil {
+				return
+			}
+			buf := make([]byte, n)
+			if _, err := io.ReadFull(r, buf); err != nil {
+				return
+			}
+			loc := string(buf)
+			if !localeName.MatchString(loc) || len(available(loc)) == 0 {
+				s.send("ERR no model sets for %s", loc)
+				continue
+			}
+			s.locale = loc
+			slog.Info("aww-bridge: locale", "locale", loc)
 		case bridge.MsgWords:
 			n, err := r.ReadByte()
 			if err != nil {
@@ -184,7 +251,11 @@ func (s *session) run() {
 func (s *session) listen(ids []string) {
 	s.stopAll()
 	s.count.Store(0)
-	have := available()
+	loc := s.locale
+	if loc == "" {
+		loc = *locale
+	}
+	have := available(loc)
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
 		if id == "" {
@@ -197,17 +268,17 @@ func (s *session) listen(ids []string) {
 			}
 		}
 		if dir == "" || !contains(have, id) {
-			s.send("ERR no model for %s", id)
+			s.send("ERR no model for %s in %s", id, loc)
 			continue
 		}
-		h := &helper{s: s, id: id, keyword: dir, manifest: manifest(dir), align: alignArgs(id)}
+		h := &helper{s: s, id: id, keyword: dir, manifest: manifest(loc, dir), align: alignArgs(id, loc)}
 		if err := h.start(0); err != nil {
 			s.send("ERR %s: %v", id, err)
 			continue
 		}
 		s.helpers[id] = h
 	}
-	slog.Info("aww-bridge: listening for", "words", ids)
+	slog.Info("aww-bridge: listening for", "words", ids, "locale", loc)
 }
 
 func (s *session) stopAll() {
@@ -226,9 +297,10 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// alignArgs are the helper's aligner arguments for a word, none where its model is not in the chroot.
-func alignArgs(id string) []string {
-	wa := path.Join(*alignDir, id+"-"+*locale+".wa")
+// alignArgs are the helper's aligner arguments for a word in a locale, none where its model for that
+// locale is not in the chroot.
+func alignArgs(id, loc string) []string {
+	wa := path.Join(*alignDir, id+"-"+loc+".wa")
 	if _, err := os.Stat(filepath.Join(*root, wa)); err != nil {
 		return nil
 	}
