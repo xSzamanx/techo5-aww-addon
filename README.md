@@ -61,7 +61,7 @@ No audio leaves the device, and none is kept.
 Needs an Echo on TECHO5 v1.6.74 / dot-v1.0.101 or later (`wake1` with `stop`, see *Status*), and a
 firmware chroot for Amazon's engine, as technolexa's TECHO5 Linux work makes it: `/data/aww-engine`
 with `/pryon_stream`, the firmware's `/system` (the model sets in
-`system/local/models/keyword/en-US/<WORD>/`), optionally the aligner models in `/wakealign`, and
+`system/local/models/keyword/en-US/<WORD>/`), the aligner models kept out of `/wakealign` (see *Limits*), and
 `/proc`, `/sys`, `/dev` bound in.
 
 `-root` names any other folder.
@@ -109,6 +109,12 @@ with `/pryon_stream`, the firmware's `/system` (the model sets in
 - Without an aligner model in the chroot for the word and locale (`/wakealign/<word>-<locale>.wa`,
   such as `alexa-en-US.wa`), the request starts 100 ms before the end Amazon's engine reports, as in
   technolexa's builds.
+- **Leave the aligner models out of `/wakealign` for now** (keep them in another folder, such as
+  `/wakealign-off`). Tested on an Echo Show 8 with v0.4.0 (2026-12-13): with `alexa-en-US.wa` in
+  place, Amazon's engine never reported "stop" after "Alexa", so "Alexa, stop" went to the assistant
+  as a request; the aligner found nothing near Amazon's end on every wake (the bridge logs "nothing
+  aligned near Amazon's end") and the wake came about 0.5 s later. Without it, the requests started
+  right and "Alexa, stop" stopped the music.
 
 ## Build
 
