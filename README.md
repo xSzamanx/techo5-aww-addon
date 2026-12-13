@@ -87,7 +87,7 @@ with `/pryon_stream`, the firmware's `/system` (the model sets in
 
 2. **The add-on**: from a catalog that lists it (its release publishes `catalog-entry.json`, the
    entry with every file pinned), on the device's setup page: *Add-ons* → *Amazon wake words* →
-   *Install*. The consent screen lists *Hears the room…* (`mic.listen`), *Adds wake words…* (`wake.detect`)
+   *Install*. See *Where it can be installed* below. The consent screen lists *Hears the room…* (`mic.listen`), *Adds wake words…* (`wake.detect`)
    and *Has settings of its own…* (`settings`).
 
 3. In Home Assistant, choose *Alexa (Amazon wake words)* as the device's *Wake word 1* (or 2).
@@ -95,6 +95,20 @@ with `/pryon_stream`, the firmware's `/system` (the model sets in
 
 4. Optionally, choose the language of the models in the add-on's settings (default: automatic, from
    the screen's language).
+
+### Where it can be installed
+
+An add-on gets the microphone and wake words only when it is installed from a signed catalog. A
+program started from `rc.local` does not get them.
+
+- **Stock TECHO5:** not yet. TECHO5's catalog takes only add-ons that need nothing set up by hand,
+  so it does not list this one, which needs the root bridge. TECHO5 lists it among the add-ons others
+  have made (`docs/external-asp.md`, from v1.6.75). HuskerMinion plans to run Amazon's engine inside
+  TECHO5 itself, copied from the device's own firmware (HuskerMinion/techo5#866). Then this add-on
+  can drop the bridge and go into TECHO5's catalog.
+- **[xSzamanx/techo5](https://github.com/xSzamanx/techo5) builds** (TECHO5 with technolexa's Amazon
+  wake word patches, updating from that fork): their add-on catalog is TECHO5's own, with this
+  add-on added. Install it from the *Add-ons* card as in step 2.
 
 ## Limits
 
@@ -141,4 +155,6 @@ Its title and notes come from `notes/<tag>.md` when there is one.
 **PL:** Dodatek TECHO5, który daje Echo słowa wybudzające Amazona (Alexa, Echo, Computer, Amazon)
 rozpoznawane przez oryginalny silnik Echo (pliki w `/data/aww-engine`), przez ogólny interfejs `wake1` (podejście addonowe technolexy z #866, w TECHO5 od v1.6.73 / dot-v1.0.100). Od v0.3.0 działa też „Alexa, stop” (wymaga TECHO5 v1.6.74 / dot-v1.0.101). Od v0.4.0 dodatek używa modeli we wszystkich językach z firmware: domyślnie według języka ekranu TECHO5, a w ustawieniach dodatku można wybrać język ręcznie. Instalacja:
 most (`aww-bridge`) przez SSH i `rc.local`, dodatek ze strony konfiguracji urządzenia, potem wybór
-słowa w Home Assistant.
+słowa w Home Assistant. Na czystym TECHO5 dodatku na razie nie da się zainstalować, bo nie ma go w
+katalogu TECHO5 (wymaga mostka). Instaluje się go na buildach forka xSzamanx/techo5, którego
+katalog go zawiera. Gdy TECHO5 będzie samo uruchamiać silnik Amazona, dodatek trafi do katalogu.
