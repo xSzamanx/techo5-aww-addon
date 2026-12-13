@@ -6,7 +6,8 @@
 // add-on, running as its own unprivileged user, talks to it over a local socket (internal/bridge).
 // For each word the add-on asks for it runs technolexa's helper, tools/pryon/pryon_stream, in the
 // chroot, feeds it the room audio the add-on sends, and answers where each word ended and where the
-// request after it starts (the helper's aligner, -a, where its model is in the chroot).
+// request after it starts (the helper's aligner, -a, where its model is in the chroot). A "stop" the
+// word's set spots right after it ("Alexa, stop") is passed on too, after that word's wake.
 //
 // Only add-on users (uid 30000-30999) may connect. Nothing is written to disk.
 package main
@@ -39,6 +40,8 @@ const (
 	helperQueue = 100               // frames waiting for a helper (2 s); more are dropped and counted
 	accept      = 2
 	again       = 10 * time.Second // a helper that ended is started again at most this often
+	stopWord    = "STOP"           // the keyword a set spots right after its word ("Alexa, stop")
+	stopAfter   = 2 * rate         // a stop is passed on only if it ends within 2 s of its word's end
 )
 
 var (
@@ -241,8 +244,11 @@ type helper struct {
 	ended   atomic.Bool
 	started time.Time
 
-	mu      sync.Mutex
-	pending *[2]uint64 // an accept's begin and end on the helper's count, waiting for its alignment
+	mu       sync.Mutex
+	pending  *[2]uint64 // an accept's begin and end on the helper's count, waiting for its alignment
+	lastEnd  uint64     // the last accept's end on the helper's count, while a stop may follow it
+	stopOpen bool       // a stop may still follow the last accept (one per accept)
+	stopWait *uint64    // a stop's end on the helper's count, waiting for its word's wake to be sent
 }
 
 func (h *helper) start(base uint64) error {
@@ -277,7 +283,7 @@ func (h *helper) start(base uint64) error {
 	h.dropped.Store(0)
 	h.ended.Store(false)
 	h.mu.Lock()
-	h.pending = nil
+	h.pending, h.stopOpen, h.stopWait = nil, false, nil
 	h.mu.Unlock()
 	h.tell(h.s.props)
 	go h.write(in, h.frames)
@@ -334,13 +340,11 @@ func (h *helper) feed(frame []byte, count uint64) {
 		}
 	}
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if p := h.pending; p != nil && count >= h.base+p[1]+h.dropped.Load()+late {
 		h.pending = nil
-		h.mu.Unlock()
 		h.report(p[0], p[1], -1, "the aligner took over a second")
-		return
 	}
-	h.mu.Unlock()
 }
 
 func (h *helper) write(in io.WriteCloser, frames <-chan []byte) {
@@ -366,18 +370,22 @@ func (h *helper) read(out io.Reader) {
 			if kind != accept {
 				continue
 			}
-			// A set reports other keywords too (en-US ALEXA spots STOP after its word): only its own wakes.
+			// A set reports other keywords too: en-US ALEXA spots STOP after its word, passed on as a
+			// stop of that word's wake; any other is not a wake.
+			if strings.EqualFold(f[1], stopWord) && !strings.EqualFold(h.keyword, stopWord) {
+				h.stop1(end)
+				continue
+			}
 			if !strings.EqualFold(f[1], h.keyword) {
 				slog.Info("another keyword of the set, not a wake", "id", h.id, "keyword", f[1])
 				continue
 			}
 			slog.Info("accept", "id", h.id, "word_ms", (end-begin)*1000/rate)
+			h.mu.Lock()
+			h.lastEnd, h.stopOpen, h.stopWait = end, true, nil
 			if len(h.align) == 0 {
 				h.report(begin, end, -1, "no aligner for this word")
-				continue
-			}
-			h.mu.Lock()
-			if h.pending == nil {
+			} else if h.pending == nil {
 				h.pending = &[2]uint64{begin, end}
 			}
 			h.mu.Unlock()
@@ -391,8 +399,8 @@ func (h *helper) read(out io.Reader) {
 				continue
 			}
 			h.pending = nil
-			h.mu.Unlock()
 			h.report(p[0], p[1], at, "nothing aligned near Amazon's end")
+			h.mu.Unlock()
 		case len(f) > 0 && f[0] == "READY":
 			slog.Info("pryon_stream ready", "id", h.id, "after_ms", time.Since(h.started).Milliseconds())
 			h.s.send("READY %s", h.id)
@@ -402,8 +410,34 @@ func (h *helper) read(out io.Reader) {
 	}
 }
 
+// stop1 passes on a "stop" the set spotted, ending at end (the helper's count): only once after an
+// accept of the word, ending after it and within stopAfter, and never before that accept's wake is
+// sent, so the add-on reports the wake to TECHO5 first.
+func (h *helper) stop1(end uint64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.stopOpen || end <= h.lastEnd || end-h.lastEnd > stopAfter {
+		slog.Info("a stop not right after a wake, not passed on", "id", h.id)
+		return
+	}
+	h.stopOpen = false
+	if h.pending != nil {
+		h.stopWait = &end
+		return
+	}
+	h.sendStop(end)
+}
+
+// sendStop says a stop heard after the word's wake, ending at end (the helper's count), on the
+// stream's count. h.mu is held.
+func (h *helper) sendStop(end uint64) {
+	slog.Info("stop after the word", "id", h.id)
+	h.s.send("STOP %s %d", h.id, h.base+h.dropped.Load()+end)
+}
+
 // report says a word heard, on the stream's count: where it began and ended, and where its request
-// starts, at (the helper's count) or, without one (-1), fallback before Amazon's end.
+// starts, at (the helper's count) or, without one (-1), fallback before Amazon's end. A stop that
+// waited for this wake follows it. h.mu is held.
 func (h *helper) report(begin, end uint64, at int64, why string) {
 	off := h.base + h.dropped.Load()
 	req := int64(off+end) - fallback
@@ -413,6 +447,10 @@ func (h *helper) report(begin, end uint64, at int64, why string) {
 		slog.Info("the request starts just before Amazon's end", "id", h.id, "why", why)
 	}
 	h.s.send("WAKE %s %d %d %d", h.id, off+begin, off+end, max(req, 0))
+	if w := h.stopWait; w != nil {
+		h.stopWait = nil
+		h.sendStop(*w)
+	}
 }
 
 // tell gives the helper what plays, as the engine's client properties name it.

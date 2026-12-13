@@ -15,6 +15,8 @@
 //	READY <id>                            a word's engine is listening
 //	WAKE <id> <begin> <end> <request>     a word heard: where it began and ended, and where the request
 //	                                      after it starts, in samples of the stream since the last 'W'
+//	STOP <id> <end>                       "stop" heard right after that word's last WAKE ("Alexa, stop"),
+//	                                      ending at end; at most one per WAKE, always after it
 //	ERR <text>
 package bridge
 

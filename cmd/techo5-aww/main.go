@@ -6,7 +6,9 @@
 // bridge has, and while the owner has one of them chosen as a wake word it takes the room audio
 // (mic1) and passes it to the root bridge (cmd/aww-bridge), which runs the engine in the firmware
 // chroot. Each word the bridge hears is reported back to TECHO5 by the mic.sock frame where its
-// request starts; TECHO5 opens the turn from its own audio. No audio leaves the device, none is kept.
+// request starts; TECHO5 opens the turn from its own audio. A "stop" heard right after a word ("Alexa,
+// stop") is reported as that wake's stop, which TECHO5 takes as its own stop word while something
+// sounds. No audio leaves the device, none is kept.
 package main
 
 import (
@@ -309,6 +311,22 @@ func (a *addon) bridgeSaid(l string) {
 			return
 		}
 		slog.Info("techo5-aww: wake", "id", f[1], "slot", got.Slot)
+	case len(f) == 3 && f[0] == "STOP":
+		end, _ := strconv.ParseUint(f[2], 10, 64)
+		a.mu.Lock()
+		seq, off, ok := a.at(end)
+		a.mu.Unlock()
+		if !ok {
+			slog.Warn("techo5-aww: a stop no longer in the frames remembered", "id", f[1])
+			return
+		}
+		// TECHO5 takes it only after a wake of this word it took, while something sounds; otherwise
+		// it is refused and "stop ..." stays part of the request.
+		if err := a.c.Call("wake.report", api.WakeReport{ID: f[1], Seq: seq, Offset: &off, Score: 1, Stop: true}, nil); err != nil {
+			slog.Info("techo5-aww: the stop was not taken", "id", f[1], "err", err)
+			return
+		}
+		slog.Info("techo5-aww: stop", "id", f[1])
 	case len(f) >= 1 && f[0] == "READY":
 		slog.Info("techo5-aww: Amazon's engine is listening", "id", strings.Join(f[1:], " "))
 	case len(f) >= 1 && f[0] == "ERR":

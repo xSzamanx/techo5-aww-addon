@@ -270,6 +270,7 @@ type WakeReport struct {
 	StartOffset *int    `json:"start_offset,omitempty"`
 	Score       float64 `json:"score"`
 	Cutoff      float64 `json:"cutoff,omitempty"`
+	Stop        bool    `json:"stop,omitempty"` // "stop" heard right after a wake of this word (TECHO5 v1.6.74)
 }
 
 // WakeAccepted is wake.report's answer.

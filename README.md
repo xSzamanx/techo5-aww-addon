@@ -16,7 +16,9 @@ as the add-on's user. The engine side is technolexa's
 > **Status: experimental.** `wake1` ships in upstream TECHO5 since
 > [v1.6.73](https://github.com/HuskerMinion/techo5/releases/tag/v1.6.73) (Shows) and
 > [dot-v1.0.100](https://github.com/HuskerMinion/techo5/releases/tag/dot-v1.0.100) (Dots), so no patched
-> TECHO5 build is needed any more: any build from those on, upstream's or a fork's, runs this add-on.
+> TECHO5 build is needed any more. Since v0.3.0 the add-on also reports "Alexa, stop" (`wake.report`
+> with `stop`, upstream since [v1.6.74](https://github.com/HuskerMinion/techo5/releases/tag/v1.6.74) and
+> dot-v1.0.101), so it needs those versions or later, upstream's or a fork's.
 > It is not in a public catalog yet.
 
 ## How it works
@@ -28,13 +30,17 @@ as the add-on's user. The engine side is technolexa's
                                                                       firmware chroot,
  wake selects  ◀── wake.register                                      one per chosen word
  turn opens    ◀── wake.report (seq, offset) ◀── WAKE <where> ◀──     (Amazon's engine)
+ sound stops   ◀── wake.report (stop)        ◀── STOP <where> ◀──
 ```
 
 - **techo5-aww** is the add-on TECHO5 installs and runs as its own unprivileged user. It registers
   the words the bridge has models for (they appear in Home Assistant's *Wake word* selects as
   *Alexa (Amazon wake words)* and so on). Only while one of them is chosen does it take room audio
   (`mic1`) and pass it to the bridge; each word heard is reported back by the `mic.sock` frame where
-  the request after it starts, and TECHO5 opens the turn from its own audio buffer.
+  the request after it starts, and TECHO5 opens the turn from its own audio buffer. A "stop" heard
+  right after the word ("Alexa, stop") is reported as that wake's stop: while something sounds
+  (an answer, a ring, music, a video) TECHO5 takes it as its own *Stop* word; otherwise TECHO5
+  refuses it and "stop …" stays part of the request ("Alexa, stop the timer").
 - **aww-bridge** runs as root outside TECHO5's add-on API, because Amazon's engine is a bionic
   library that only runs in a chroot of the firmware's `/system`, and TECHO5 never gives an add-on
   root. For each word it runs technolexa's helper (`tools/pryon/pryon_stream`) in `/data/amzn-test`,
@@ -44,7 +50,7 @@ No audio leaves the device, and none is kept.
 
 ## Install
 
-Needs an Echo on TECHO5 v1.6.73 / dot-v1.0.100 or later (`wake1`, see *Status*), and the firmware chroot technolexa's
+Needs an Echo on TECHO5 v1.6.74 / dot-v1.0.101 or later (`wake1` with `stop`, see *Status*), and the firmware chroot technolexa's
 TECHO5 Linux work uses for Amazon's engine: `/data/amzn-test` with `/pryon_stream`, the firmware's
 `/system`, and `/proc`, `/sys`, `/dev` bound in.
 
@@ -76,7 +82,9 @@ TECHO5 Linux work uses for Amazon's engine: `/data/amzn-test` with `/pryon_strea
 
 ## Limits
 
-- Only the word's own keyword wakes; "Alexa, stop" over music is left to TECHO5's own *Stop* word.
+- Only the word's own keyword wakes. "Stop" is passed on only when the word's model set spots it
+  right after the word (within 2 s, once per wake): en-US ALEXA does; the other sets may not, and
+  there TECHO5's own *Stop* word still stops the sound.
 - Home Assistant's sensitivity sliders do not apply to add-on words.
 - Without an aligner model in the chroot (`/wakealign/<word>-en-US.wa`), the request starts 100 ms
   before the end Amazon's engine reports, as in technolexa's builds.
@@ -96,11 +104,12 @@ Its title and notes come from `notes/<tag>.md` when there is one.
 ## Credits
 
 The add-on approach, Amazon's engine integration, `pryon_stream` and the request alignment are
-technolexa's. The `wake1` interface is HuskerMinion's (TECHO5's add-on wake words).
+technolexa's. The `wake1` interface is HuskerMinion's (TECHO5's add-on wake words); its `stop` came from this
+add-on (HuskerMinion/techo5#988).
 
 ---
 
 **PL:** Dodatek TECHO5, który daje Echo słowa wybudzające Amazona (Alexa, Echo, Computer, Amazon)
-rozpoznawane przez oryginalny silnik Echo, przez ogólny interfejs `wake1` (podejście addonowe technolexy z #866, w TECHO5 od v1.6.73 / dot-v1.0.100). Instalacja:
+rozpoznawane przez oryginalny silnik Echo, przez ogólny interfejs `wake1` (podejście addonowe technolexy z #866, w TECHO5 od v1.6.73 / dot-v1.0.100). Od v0.3.0 działa też „Alexa, stop” (wymaga TECHO5 v1.6.74 / dot-v1.0.101). Instalacja:
 most (`aww-bridge`) przez SSH i `rc.local`, dodatek ze strony konfiguracji urządzenia, potem wybór
 słowa w Home Assistant.
